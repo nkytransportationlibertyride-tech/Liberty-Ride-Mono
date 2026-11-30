@@ -33,6 +33,11 @@ Nouveautés V0.3 : ADR-008 (idempotence et consommation du devis), ADR-009 (capa
 
 **Règle absolue.** Aucune confirmation n'est envoyée au client avant l'état `CONFIRMED_R10` (acceptation explicite du chauffeur **identifié**). Avant cela, le client sait seulement que sa demande a été transmise.
 
+**Addendum — 2026-11-29 (branche `a0/tech-matrix-2026-11-29`, audit §3).** Telegram est **exclu depuis le 2026-10-29** (AGENTS.md : « Telegram is OUT, permanently ») : cette ADR est donc **périmée sur le canal chauffeur** et son historique ci-dessus est conservé tel quel. Ce qui remplace le canal, sans changer la règle absolue :
+- L'acceptation / le refus du bail se fait désormais par **`driver_ref` + fencing token** : RPC `confirm_driver_lease_by_ref` / `reject_driver_lease_by_ref` (migration 006), qui vérifient que l'appelant est le chauffeur assigné au bail (ADR-010, même propriété : le jeton seul ne suffit plus). Les RPC `_by_token` restent en place ; le BFF utilise les nouvelles.
+- La colonne `drivers.telegram_user_id` n'est plus qu'un **code numérique hérité** (chiffres du téléphone) : elle n'identifie plus personne et n'est plus exigée pour accepter un bail.
+- Le **canal de remise du bail au chauffeur** (SMS, appel, application chauffeur) reste une décision ouverte du propriétaire — ce changement ne le tranche pas : il retire seulement la porte Telegram du chemin d'acceptation.
+
 ---
 
 ## ADR-003 — Positionnement légal du transport médical : privé payant ≠ NEMT Medicaid

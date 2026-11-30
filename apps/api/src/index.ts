@@ -137,13 +137,12 @@ interface DriverRow {
   driver_ref: string;
   display_name: string | null;
   phone: string | null;
-  telegram_user_id: number | null;
 }
 
 /** Résolution chauffeur par driver_ref (serveur uniquement, jamais exposée). */
 async function resolveDriverByRef(ref: string): Promise<DriverRow | null> {
   const q = new URLSearchParams({
-    select: 'driver_ref,display_name,phone,telegram_user_id',
+    select: 'driver_ref,display_name,phone',
     driver_ref: `eq.${ref}`,
     is_active: 'eq.true',
   });
@@ -157,7 +156,7 @@ async function identifyByPhone(phone: string): Promise<DriverRow | null> {
   const wanted = normPhone(phone);
   if (wanted.length < 10) return null;
   const q = new URLSearchParams({
-    select: 'driver_ref,display_name,phone,telegram_user_id',
+    select: 'driver_ref,display_name,phone',
     is_active: 'eq.true',
   });
   const r = await sb(`/rest/v1/drivers?${q.toString()}`);
@@ -250,6 +249,10 @@ export async function handleRequest(req: Request): Promise<Response> {
         if (typeof distance !== 'number' || !Number.isFinite(distance) || distance <= 0) {
           return done(json({ error: 'distance_miles requis (> 0)' }, 400));
         }
+        const service = b.service_type;
+        if (typeof service !== 'string' || !(SERVICE_TYPES as readonly string[]).includes(service)) {
+          return done(json({ error: 'service_type invalide' }, 400));
+        }
         const q = await rpc('issue_quote_token', {
           p_service_type: b.service_type,
           p_distance_miles: distance,
@@ -277,7 +280,16 @@ export async function handleRequest(req: Request): Promise<Response> {
           p_quoted_fare: fare,
           p_actor: 'web',
           p_zone_code: b.zone_code ?? null,
-          p_idempotency_key: null,
+          // Clé d'idempotence transmise par l'appelant (rejeu Vapi /
+          // double envoi web) : commit_booking rejoue le MÊME jeton.
+          // Limite connue : un nouvel appel émet un NOUVEAU jeton, donc
+          // un double-clic web crée deux courses — la déduplication
+          // complète par clé appelante demande un stockage côté serveur
+          // (suivi, pas dans ce changement).
+          p_idempotency_key:
+            typeof b.idempotency_key === 'string' && b.idempotency_key.length > 0
+              ? b.idempotency_key
+              : null,
           p_vapi_call_id: null,
           p_estimated_duration_minutes: null,
         });
@@ -432,11 +444,14 @@ export async function handleRequest(req: Request): Promise<Response> {
         const ref = typeof b.driver_ref === 'string' ? b.driver_ref : '';
         if (ref.length === 0) return done(json({ error: 'driver_ref requis' }, 400));
         const driver = await resolveDriverByRef(ref);
-        if (driver === null || driver.telegram_user_id === null) {
+        if (driver === null) {
           return done(json({ error: 'Chauffeur non résolvable pour ce bail' }, 400));
         }
-        const fn = action === 'accept' ? 'confirm_driver_lease_by_token' : 'reject_driver_lease_by_token';
-        const r = await rpc(fn, { p_fencing_token: token, p_telegram_user_id: driver.telegram_user_id });
+        // Acceptation par driver_ref + jeton (migration 006) : Telegram
+        // est exclu depuis le 2026-10-29, le code numérique hérité
+        // (telegram_user_id) n'est plus exigé ici.
+        const fn = action === 'accept' ? 'confirm_driver_lease_by_ref' : 'reject_driver_lease_by_ref';
+        const r = await rpc(fn, { p_fencing_token: token, p_driver_ref: driver.driver_ref });
         if (r.status >= 400) return done(json({ error: rpcError(r.body) }, r.status));
         return done(json(r.body, r.status));
       }
