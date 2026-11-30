@@ -1,0 +1,24 @@
+-- =====================================================================
+-- Migration 005 — Liberty Ride : accorder transition_booking à
+-- service_role.
+-- ---------------------------------------------------------------------
+-- Contexte : la section ACL de la migration 003 accorde EXECUTE à
+-- service_role sur 13 RPC, sans transition_booking — alors que le BFF
+-- l'appelle pour l'annulation (POST /api/bookings/:id/cancel) et pour
+-- les étapes chauffeur (POST /api/bookings/:id/en-route|complete).
+-- Sondage live du 2026-11-29 : POST /api/bookings/<UUID inexistant>/
+-- cancel répond 400 « booking ... not found » — la fonction S'EXÉCUTE
+-- donc sous service_role en production : les grants live divergent du
+-- fichier 003 (migrations appliquées à la main, voir
+-- supabase/README.md). Ce GRANT aligne le code versionné sur le
+-- runtime réellement nécessaire : une ré-application de 003 + 004 +
+-- 005 sur un projet neuf donne un système dont les routes BFF
+-- fonctionnent. La fonction reste SECURITY DEFINER et ses transitions
+-- restent gardées (seules les transitions autorisées passent).
+-- Idempotente : ré-exécutable sans effet de bord.
+-- Réversible : REVOKE EXECUTE ON FUNCTION
+--   transition_booking(uuid, ride_status, text, text) FROM service_role;
+-- Aucune donnée modifiée, aucune table touchée, aucun secret ici.
+-- =====================================================================
+
+GRANT EXECUTE ON FUNCTION transition_booking(uuid, ride_status, text, text) TO service_role;

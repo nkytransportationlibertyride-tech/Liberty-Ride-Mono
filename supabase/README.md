@@ -63,14 +63,28 @@ operator's personal channels.
 - `offer_driver_lease(...)` RETURNS UUID (fencing token).
 - `fn_authorize_driver_callback`, `confirm_driver_lease_by_token`,
   `reject_driver_lease_by_token`.
+- `confirm_driver_lease_by_ref`, `reject_driver_lease_by_ref`
+  (migration 006) — acceptation / refus de bail par `driver_ref` +
+  fencing token, sans le code numérique hérité (`telegram_user_id`).
+  Les RPC `_by_token` restent en place (aucun appelant cassé) ; le
+  BFF utilise les nouvelles.
 - `transition_booking(...)` — guarded transitions.
   NO_DRIVER_AVAILABLE and LEASE_EXPIRED_ESCALATED are workflow-only.
+  GRANT à `service_role` depuis la migration 005 (la fonction
+  n'était pas dans la liste ACL de 003 alors que le BFF l'appelle ;
+  les grants live avaient été posés à la main).
 - `create_driver(...)` (migration 004).
 
 ## Grant doctrine (do not widen without a design decision)
 
 - `service_role`: SELECT ONLY on 8 tables, NO direct writes,
   plus EXECUTE on the listed RPCs.
+- Every migration that adds a SECURITY DEFINER function the BFF
+  calls must carry its own GRANT in the same file — a function
+  listed here but never granted is dead code for the API, and a
+  grant applied by hand in the SQL Editor (as happened for
+  `transition_booking` before migration 005) is invisible to the
+  repo. The repo is the only source of truth for grants.
 - RLS enabled everywhere. No public policies.
 - The anon key reads almost nothing (bookings read → 401/42501
   for `anon` is expected).
